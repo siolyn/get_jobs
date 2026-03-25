@@ -95,12 +95,17 @@ cd get_jobs
   > 根据测试，boss直聘在每天所有的岗位投递结束后消耗的额度(gpt-5-nano)大约在0.06美元(6美分)  
   > 左右，代理除了在本项目中可用，也可使用客户端(https://github.com/knowlimit/ChatGPT-NextWeb)进行使用  
   > 在日常生活中使用，所以不会浪费，充值额度1刀起，随用随充  
-  > 💥注意！AI代理地址:如云API:https://api.ruyun.fun/
-  ，该网站可自主充值需要的金额，无任何捆绑消费，支持市面上全部大模型，2人民币=1美元，base_url默认使用"https://api.ruyun.fun/"
-  即可
+  > 💥注意！AI代理地址:如云API:https://api.ruyun.fun/  
+  > 该网站可自主充值需要的金额，无任何捆绑消费，支持市面上全部大模型，2人民币=1美元，base_url默认使用"https://api.ruyun.fun/"即可
 
     - AI生成的打招呼语示例  
       <img src="src/main/resources/images/AiSayHi.png" alt="AI生成的打招呼语示例">
+
+### 🔧 本 fork 额外修复说明
+
+- 已补充 Boss 直聘空白页防护，针对页面在打开后几秒内跳转到 `about:blank` 的情况做了拦截和稳定处理。
+- 已修复 Boss 直聘与 51job 管理页切换到“投递分析”后页面被异常撑宽的问题。
+- 上面两项修复都已经在本机管理页中实际打开并验证过。
 
 - boss直聘([Boss.java](src/main/java/boss/Boss.java))【喜大普奔，目前Boss打招呼上限已修改为每日150次】
 
@@ -133,6 +138,15 @@ cd get_jobs
 ### 4️⃣ 运行代码
 
 - 🏃🏻‍♂️‍➡️ 运行启动类即可[GetJobsApplication.java](src/main/java/com/getjobs/GetJobsApplication.java)
+- 后端默认地址：`http://127.0.0.1:8888`
+- 前端管理页开发环境默认地址：`http://127.0.0.1:6866`
+- 环境变量管理页：`http://127.0.0.1:6866/env-config`
+- 如需启动前端开发环境，可在 `front` 目录执行：
+
+```
+pnpm install
+pnpm dev
+```
 
 ---
 
