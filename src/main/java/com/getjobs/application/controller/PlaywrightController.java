@@ -34,6 +34,11 @@ public class PlaywrightController {
         status.put("hasBossPage", playwrightManager.getBossPage() != null);
         status.put("hasBrowser", playwrightManager.getBrowser() != null);
         status.put("bossLoggedIn", playwrightManager.isLoggedIn("boss"));
+        try {
+            status.put("bossUrl", playwrightManager.getBossPage() == null ? null : playwrightManager.getBossPage().url());
+        } catch (Exception e) {
+            status.put("bossUrl", "unavailable");
+        }
 
         return ResponseEntity.ok(status);
     }

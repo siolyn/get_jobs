@@ -22,7 +22,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
@@ -96,10 +95,17 @@ public class PlaywrightManager {
     private static final String JOB51_DOMAIN = "51job.com";
     private static final String ZHILIAN_DOMAIN = "zhaopin.com";
     private static final String BOSS_INIT_SCRIPT_RESOURCE = "anti-detection.js";
+    private static final List<String> EXTRA_BOSS_INIT_SCRIPT_RESOURCES = List.of(
+            "stealth-scripts/playwright-stealth.js",
+            "stealth-scripts/ajax-interceptor.js",
+            "stealth-scripts/extension-bypass.js",
+            "stealth-scripts/boss-blank-blocker.js"
+    );
     // 降噪：51job Cookie保存日志节流状态
     private volatile long last51CookieLogMs = 0L;
     private volatile int last51CookieLogCount = -1;
     private volatile String last51CookieRemark = "";
+    private volatile String lastValidBossUrl = BOSS_URL + "/web/user/?ka=header-login";
 
     @Autowired
     private CookieService cookieService;
@@ -120,19 +126,29 @@ public class PlaywrightManager {
             playwright = Playwright.create();
             log.info("✓ Playwright引擎已启动");
 
-            // 创建浏览器实例，使用固定CDP端口7866，最大化启动
+            // 创建浏览器实例，尽量减少明显的自动化特征
             browser = playwright.chromium().launch(new BrowserType.LaunchOptions()
                     .setHeadless(false) // 非无头模式，可视化调试
                     .setSlowMo(50) // 放慢操作速度，便于调试
+                    .setIgnoreDefaultArgs(List.of("--enable-automation"))
                     .setArgs(List.of(
-                            "--remote-debugging-port=" + CDP_PORT, // 使用固定CDP端口
+                            "--disable-blink-features=AutomationControlled",
+                            "--disable-infobars",
+                            "--exclude-switches=enable-automation",
+                            "--disable-background-timer-throttling",
+                            "--disable-renderer-backgrounding",
+                            "--disable-backgrounding-occluded-windows",
+                            "--no-first-run",
+                            "--no-default-browser-check",
                             "--start-maximized" // 最大化启动窗口
                     )));
-            log.info("✓ Chrome浏览器已启动 (调试端口: {})", CDP_PORT);
+            log.info("✓ Chrome浏览器已启动");
 
             // 创建共享的BrowserContext（所有平台在同一个窗口的不同标签页中）
             context = browser.newContext(new Browser.NewContextOptions()
                     .setViewportSize(null) // 不设置固定视口，使用浏览器窗口实际大小
+                    .setLocale("zh-CN")
+                    .setTimezoneId("Asia/Shanghai")
                     .setUserAgent(
                             "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36"));
             log.info("✓ BrowserContext已创建（所有平台共享）");
@@ -140,8 +156,7 @@ public class PlaywrightManager {
 
             // 顺序创建所有Page（避免并发创建Page导致的竞态条件）
             log.info("开始创建所有平台的Page...");
-            bossPage = context.newPage();
-            bossPage.setDefaultTimeout(DEFAULT_TIMEOUT);
+            bossPage = createBossPage();
             log.info("✓ Boss Page已创建");
 
             liepinPage = context.newPage();
@@ -156,17 +171,13 @@ public class PlaywrightManager {
             zhilianPage.setDefaultTimeout(DEFAULT_TIMEOUT);
             log.info("✓ 智联招聘 Page已创建");
 
-            // 并发执行各平台的初始化逻辑（导航、Cookie加载等）
-            log.info("开始并发初始化所有平台...");
-            CompletableFuture<Void> bossFuture = CompletableFuture.runAsync(this::setupBossPlatform);
-            CompletableFuture<Void> liepinFuture = CompletableFuture.runAsync(this::setupLiepinPlatform);
-            CompletableFuture<Void> job51Future = CompletableFuture.runAsync(this::setup51jobPlatform);
-            CompletableFuture<Void> zhilianFuture = CompletableFuture.runAsync(this::setupZhilianPlatform);
+            log.info("开始顺序初始化所有平台...");
+            setupBossPlatform();
+            setupLiepinPlatform();
+            setup51jobPlatform();
+            setupZhilianPlatform();
 
-            // 等待所有平台初始化完成
-            CompletableFuture.allOf(bossFuture, liepinFuture, job51Future, zhilianFuture).join();
-
-            log.info("✓ 浏览器自动化引擎初始化完成（所有平台已并发启动）");
+            log.info("✓ 浏览器自动化引擎初始化完成（所有平台已顺序启动）");
             log.info("========================================");
         } catch (Exception e) {
             log.error("✗ 浏览器自动化引擎初始化失败", e);
@@ -178,16 +189,24 @@ public class PlaywrightManager {
      * 在上下文层统一注入 Boss 脚本，仅对 zhipin.com 生效。
      */
     private void injectBossInitScript(BrowserContext targetContext) {
-        String script = readResourceText(BOSS_INIT_SCRIPT_RESOURCE);
-        if (script == null || script.isBlank()) {
-            log.warn("Boss 反检测脚本未加载，资源不存在或为空: {}", BOSS_INIT_SCRIPT_RESOURCE);
-            return;
+        List<String> scriptResources = new ArrayList<>();
+        scriptResources.add(BOSS_INIT_SCRIPT_RESOURCE);
+        scriptResources.addAll(EXTRA_BOSS_INIT_SCRIPT_RESOURCES);
+
+        for (String scriptResource : scriptResources) {
+            String script = readResourceText(scriptResource);
+            if (script == null || script.isBlank()) {
+                log.warn("Boss 反检测脚本未加载，资源不存在或为空: {}", scriptResource);
+                continue;
+            }
+            String wrapped = "(function(){try{if(location&&location.origin===\"https://www.zhipin.com\"){"
+                    + "if(window.__bossInjectedScripts&&window.__bossInjectedScripts.includes(" + quoteForJs(scriptResource) + ")){return;}"
+                    + "window.__bossInjectedScripts=window.__bossInjectedScripts||[];"
+                    + "window.__bossInjectedScripts.push(" + quoteForJs(scriptResource) + ");"
+                    + script + "}}catch(e){}})();";
+            targetContext.addInitScript(wrapped);
+            log.info("Boss 反检测脚本已注入到Context: {}", scriptResource);
         }
-        String wrapped = "(function(){try{if(location&&location.origin===\"https://www.zhipin.com\"){"
-                + "if(window.__bossAntiDetectInjected){return;}window.__bossAntiDetectInjected=true;"
-                + script + "}}catch(e){}})();";
-        targetContext.addInitScript(wrapped);
-        log.info("Boss 反检测脚本已注入到Context: {}", BOSS_INIT_SCRIPT_RESOURCE);
     }
 
     private String readResourceText(String resourcePath) {
@@ -199,6 +218,97 @@ public class PlaywrightManager {
         } catch (IOException e) {
             log.warn("读取资源失败: {} - {}", resourcePath, e.getMessage());
             return null;
+        }
+    }
+
+    private boolean isBossPageReady(Page page) {
+        if (page == null) {
+            return false;
+        }
+        try {
+            String url = page.url();
+            return url != null && !url.isBlank() && !"about:blank".equals(url) && url.contains("zhipin.com");
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private String quoteForJs(String value) {
+        return "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
+    }
+
+    private Page createBossPage() {
+        Page page = context.newPage();
+        page.setDefaultTimeout(DEFAULT_TIMEOUT);
+        attachBossNavigationGuard(page, BOSS_URL + "/web/user/?ka=header-login");
+        return page;
+    }
+
+    private void attachBossNavigationGuard(Page page, String fallbackUrl) {
+        final String[] lastValidUrl = {fallbackUrl};
+        page.onFrameNavigated(frame -> {
+            if (frame != page.mainFrame()) {
+                return;
+            }
+            String currentUrl = frame.url();
+            if (currentUrl == null) {
+                return;
+            }
+            if (currentUrl.contains("about:blank")) {
+                log.warn("检测到 Boss 页面被跳转到 about:blank，尝试自动恢复到: {}", lastValidUrl[0]);
+                try {
+                    try {
+                        page.goBack(new Page.GoBackOptions().setTimeout(3000));
+                        log.info("Boss 页面已自动返回上一页");
+                    } catch (Exception e) {
+                        page.navigate(lastValidUrl[0], new Page.NavigateOptions()
+                                .setTimeout(30000)
+                                .setWaitUntil(WaitUntilState.DOMCONTENTLOADED));
+                        log.info("Boss 页面已自动重新打开: {}", lastValidUrl[0]);
+                    }
+                } catch (Exception e) {
+                    log.warn("Boss 页面自动恢复失败: {}", e.getMessage());
+                }
+            } else if (currentUrl.contains("zhipin.com")) {
+                lastValidUrl[0] = currentUrl;
+                lastValidBossUrl = currentUrl;
+            }
+        });
+    }
+
+    private void ensureBossPageReady(String targetUrl) {
+        String finalTarget = (targetUrl == null || targetUrl.isBlank()) ? BOSS_URL : targetUrl;
+        if (isBossPageReady(bossPage)) {
+            return;
+        }
+
+        log.warn("检测到 Boss 页面仍为空白或未成功跳转，开始重新打开页面: {}", finalTarget);
+
+        try {
+            if (bossPage != null) {
+                try {
+                    bossPage.close();
+                } catch (Exception ignored) {
+                }
+            }
+
+            if (context == null) {
+                throw new IllegalStateException("浏览器上下文尚未初始化");
+            }
+
+            bossPage = createBossPage();
+            bossPage.navigate(finalTarget, new Page.NavigateOptions()
+                    .setTimeout(60000)
+                    .setWaitUntil(WaitUntilState.DOMCONTENTLOADED));
+            try {
+                bossPage.waitForLoadState(LoadState.NETWORKIDLE);
+            } catch (Exception e) {
+                log.debug("等待 Boss 页面加载稳定失败: {}", e.getMessage());
+            }
+            lastValidBossUrl = isBossPageReady(bossPage) ? bossPage.url() : finalTarget;
+            log.info("Boss 页面已重新打开: {}", bossPage.url());
+        } catch (Exception e) {
+            log.warn("重新打开 Boss 页面失败: {}", e.getMessage());
         }
     }
 
@@ -271,6 +381,11 @@ public class PlaywrightManager {
                 bossPage.waitForLoadState(LoadState.NETWORKIDLE);
             } catch (Exception e) {
                 log.debug("等待Boss页面网络空闲失败: {}", e.getMessage());
+            }
+
+            ensureBossPageReady(BOSS_URL + "/web/user/?ka=header-login");
+            if (isBossPageReady(bossPage)) {
+                lastValidBossUrl = bossPage.url();
             }
 
             // 初始化阶段不主动跳转登录页，仅在导航后设置状态
@@ -1438,6 +1553,9 @@ public class PlaywrightManager {
             }
             // 其他平台如需也可启用（保留，但不强制）
             if (bossPage != null && !bossMonitoringPaused) {
+                if (!isBossPageReady(bossPage)) {
+                    ensureBossPageReady(lastValidBossUrl);
+                }
                 checkLoginStatus(bossPage, "boss");
             }
             if (job51Page != null && !job51MonitoringPaused) {
@@ -1575,6 +1693,7 @@ public class PlaywrightManager {
             if ("boss".equals(platform) && !isLoggedIn) {
                 try {
                     if (bossPage != null) {
+                        ensureBossPageReady(BOSS_URL + "/web/user/?ka=header-login");
                         String currentUrl = null;
                         try { currentUrl = bossPage.url(); } catch (Exception ignored) {}
 
