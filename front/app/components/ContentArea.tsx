@@ -22,14 +22,14 @@ export default function ContentArea({ children }: { children: ReactNode }) {
   }, [pathname])
 
   return (
-    <main className={`flex-1 ml-64 bg-background dark:bg-blacksection content-bg ${accentClass} min-h-screen`}>
+    <main className={`flex-1 ml-64 min-w-0 overflow-x-hidden bg-background dark:bg-blacksection content-bg ${accentClass} min-h-screen`}>
       <motion.div
         key={pathname}
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
         exit={{ opacity: 0, y: -20 }}
         transition={{ duration: 0.4, ease: "easeInOut" }}
-        className="container py-8"
+        className="container min-w-0 max-w-full py-8"
       >
         {children}
       </motion.div>

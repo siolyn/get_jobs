@@ -516,7 +516,7 @@ export default function AnalysisContent({ showHeader = false }: { showHeader?: b
   }, [stats])
 
   return (
-    <div className="space-y-8">
+    <div className="min-w-0 space-y-8">
       {showHeader && (
         <PageHeader
           title="Boss 投递分析"
@@ -742,7 +742,7 @@ export default function AnalysisContent({ showHeader = false }: { showHeader?: b
           <CardDescription>支持筛选、导出与刷新</CardDescription>
         </CardHeader>
         <CardContent>
-          <div className="overflow-x-auto rounded-xl border border-stroke/30 dark:border-strokedark/30 shadow-lg">
+          <div className="max-w-full overflow-x-auto rounded-xl border border-stroke/30 dark:border-strokedark/30 shadow-lg">
             <table className="w-full table-fixed min-w-[1200px] bg-white dark:bg-blacksection">
               <thead>
                 <tr className="bg-gradient-to-r from-blue-50 to-indigo-50 dark:from-blue-950/30 dark:to-indigo-950/30 border-b-2 border-blue-200 dark:border-blue-800">

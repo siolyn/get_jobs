@@ -175,7 +175,7 @@ export default function AnalysisContent({ showHeader = false }:{ showHeader?: bo
   const kpiCards = useMemo(()=>{ const k=stats?.kpi; return [ { title:"总岗位数", value:k?.total??0 }, { title:"已投递", value:k?.delivered??0 }, { title:"未投递", value:k?.pending??0 }, { title:"平均月薪(K)", value:k?.avgMonthlyK??0 } ] },[stats])
 
   return (
-    <div className="space-y-8">
+    <div className="min-w-0 space-y-8">
       {showHeader && (
         <PageHeader title="51job 投递分析" subtitle="基于 job51_data 表的统计图与列表分析" icon={<BiBarChart size={28} />} />
       )}
@@ -240,7 +240,7 @@ export default function AnalysisContent({ showHeader = false }:{ showHeader?: bo
           <CardDescription>支持筛选、导出与刷新</CardDescription>
         </CardHeader>
         <CardContent>
-          <div className="overflow-x-auto rounded-xl border border-stroke/30 dark:border-strokedark/30 shadow-lg">
+          <div className="max-w-full overflow-x-auto rounded-xl border border-stroke/30 dark:border-strokedark/30 shadow-lg">
             <table className="w-full table-fixed min-w-[1000px] bg-white dark:bg-blacksection">
               <thead>
                 <tr className="bg-gradient-to-r from-blue-50 to-indigo-50 dark:from-blue-950/30 dark:to-indigo-950/30 border-b-2 border-blue-200 dark:border-blue-800">
